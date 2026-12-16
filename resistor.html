@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>四环电阻计算器</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; min-height: 100vh; min-height: 100svh;
+      display: grid; place-items: center;
+      padding: 24px 16px; background: #edf2f6; color: #152b41;
+      font: 16px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+    }
+    main {
+      width: min(100%, 660px); background: white; border: 1px solid #dce4ed;
+      border-radius: 24px; box-shadow: 0 14px 50px #19354c10; overflow: hidden;
+    }
+    header, footer { display: flex; align-items: center; justify-content: space-between }
+    header { padding: 22px 28px }
+    h1 { margin: 0; font-size: clamp(18px, 4vw, 22px); letter-spacing: .02em }
+    button, select { font: inherit; color: inherit; cursor: pointer }
+    button { background: #ecf4ff; color: #1658b6; border: 0; padding: 7px 15px; border-radius: 10px; font-size: 14px }
+    button:hover { background: #daeaff }
+    :focus-visible { outline: 3px solid #4389ed; outline-offset: 3px }
+    .display {
+      padding: 34px 0 24px; color: #f3f9ff; text-align: center;
+      background-color: #102b42;
+      background-image: radial-gradient(#ffffff1a 1px,transparent 1px);
+      background-size: 16px 16px;
+    }
+    .wire {
+      display: grid; place-items: center; position: relative; margin-bottom: 22px;
+    }
+    .wire::before {
+      content: ""; position: absolute; width: 100%; height: 9px;
+      background: linear-gradient(#81929b,#f1f6f5 32%,#a6b4ba 58%,#485967);
+    }
+    .resistor {
+      display: flex; justify-content: space-around; padding: 0 8%; position: relative;
+      background: #edcd9d; border-radius: 20% / 48%; overflow: hidden;
+      box-shadow: 0 8px 12px #0004; width: 58%; aspect-ratio: 4.5;
+    }
+    .band { width: 9% }
+    .band:last-child { margin-left: 19% }
+    .resistor::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(#4f281e33, #ffffff55 18%,transparent 42%,#0001 65%,#431c1255 94%,#ffffff33);
+      box-shadow: inset 0 0 8px #4824124d; border-radius: inherit;
+    }
+    #value { font: 650 clamp(35px, 8vw, 52px)/1.2 system-ui; letter-spacing: -.03em }
+    #tolerance { color: #81e4ce; font-size: 20px; margin-left: 10px }
+    #range { color: #cadcea; margin: 9px 0 0; font-size: 14px; font-variant-numeric: tabular-nums }
+    form { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; padding: 28px }
+    label { font-size: 14px; color: #51657a }
+    .field { position: relative; margin-top: 7px; display: block }
+    select {
+      width: 100%; padding: 11px 4px 11px 34px; background: white;
+      border: 1px solid #c6d4e0; border-radius: 10px; color: #132c42;
+      font-size: 16px; min-height: 46px;
+    }
+    .swatch {
+      position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      width: 15px; height: 15px; border-radius: 50%; pointer-events: none;
+      border: 1px solid #0002;
+    }
+    footer { border-top: 1px solid #e6edf3; margin: 0 28px; padding: 17px 0; gap: 10px; color: #51657a; font-size: 13px }
+    #equation { font: 600 15px system-ui; color: #1b4467 }
+    @media (max-width: 550px) {
+      form { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 20px }
+      header { padding: 18px 20px }
+      footer { margin: 0 20px; flex-wrap: wrap }
+      .resistor { width: 68% }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>四环电阻计算器</h1>
+      <button type="reset" form="bands">重置</button>
+    </header>
+    <section class="display" aria-label="计算结果">
+      <div class="wire" aria-hidden="true">
+        <div class="resistor">
+          <span class="band"></span><span class="band"></span>
+          <span class="band"></span><span class="band"></span>
+        </div>
+      </div>
+      <div aria-live="polite">
+        <output id="value"></output><span id="tolerance"></span>
+        <p id="range"></p>
+      </div>
+    </section>
+    <form id="bands"></form>
+    <footer><span>前两位数字 × 倍率</span><output id="equation"></output></footer>
+  </main>
+  <script>
+    const colors = [
+      ["黑", "#222325"], ["棕", "#854221"], ["红", "#df3330"],
+      ["橙", "#fb7c1a"], ["黄", "#ffda2b"], ["绿", "#129058"],
+      ["蓝", "#1968c8"], ["紫", "#8940ae"], ["灰", "#8c939d"],
+      ["白", "#ffffff"], ["金", "#c29936"], ["银", "#bcc6cc"]
+    ];
+    const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const powers = [...digits, -1, -2];
+    const tolerance = {1: 1, 2: 2, 5: 0.5, 6: 0.25, 7: 0.1, 8: 0.05, 10: 5, 11: 10};
+    const form = document.getElementById("bands");
+    const bands = document.querySelectorAll(".band");
+
+    function addPicker(label, choices, initial) {
+      const field = document.createElement("label");
+      field.textContent = label;
+      const wrapper = document.createElement("span");
+      wrapper.className = "field";
+      const dot = document.createElement("span");
+      dot.className = "swatch";
+      const picker = document.createElement("select");
+      for (const index of choices) {
+        const selected = index === initial;
+        picker.add(new Option(colors[index][0], index, selected, selected));
+      }
+      wrapper.append(dot, picker);
+      field.append(wrapper);
+      form.append(field);
+      return {picker, dot};
+    }
+
+    const inputs = [
+      addPicker("第一位", digits.slice(1), 4),
+      addPicker("第二位", digits, 7),
+      addPicker("倍率", colors.map((_, index) => index), 2),
+      addPicker("误差", Object.keys(tolerance).map(Number), 10)
+    ];
+
+    function formatResistance(ohms) {
+      const units = [[1e9, "GΩ"], [1e6, "MΩ"], [1e3, "kΩ"], [1, "Ω"]];
+      const [scale, unit] = units.find(([factor]) => ohms >= factor) || units[3];
+      return Number((ohms / scale).toPrecision(8)) + " " + unit;
+    }
+
+    function update() {
+      const [first, second, multiplier, precision] = inputs.map(({picker, dot}, i) => {
+        const code = Number(picker.value);
+        bands[i].style.backgroundColor = dot.style.backgroundColor = colors[code][1];
+        return code;
+      });
+      const number = first * 10 + second;
+      const factor = 10 ** powers[multiplier];
+      const ohms = number * factor;
+      const percent = tolerance[precision];
+      const margin = ohms * percent / 100;
+      document.getElementById("value").textContent = formatResistance(ohms);
+      document.getElementById("tolerance").textContent = "±" + percent + "%";
+      document.getElementById("range").textContent =
+        "阻值范围  " + formatResistance(ohms - margin) + " – " + formatResistance(ohms + margin);
+      document.getElementById("equation").textContent = number + " × " + factor.toLocaleString("en-US") + " Ω";
+    }
+
+    form.addEventListener("change", update);
+    form.addEventListener("reset", () => setTimeout(update, 0));
+    update();
+  </script>
+</body>
+</html>
